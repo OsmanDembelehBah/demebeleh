@@ -1,4 +1,6 @@
 import "dotenv/config";
+import fs from "fs";
+import path from "path";
 import express from "express";
 import cors from "cors";
 import { PrismaClient } from "@prisma/client";
@@ -8,16 +10,33 @@ const prisma = globalThis.__prisma || new PrismaClient();
 if (!globalThis.__prisma) globalThis.__prisma = prisma;
 
 const PORT = process.env.PORT || 8080;
+const pub = path.join(process.cwd(), "public");
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
+// Serve UI files directly (works on Vercel serverless & local)
+const sendStatic = (file, mime) => (_req, res) => {
+  try {
+    res.setHeader("Content-Type", mime);
+    res.send(fs.readFileSync(path.join(pub, file)));
+  } catch (e) {
+    res.status(404).send("Not found: " + file);
+  }
+};
+
+app.get("/", sendStatic("index.html", "text/html; charset=utf-8"));
+app.get("/index.html", sendStatic("index.html", "text/html; charset=utf-8"));
+app.get("/styles.css", sendStatic("styles.css", "text/css; charset=utf-8"));
+app.get("/app.js", sendStatic("app.js", "application/javascript; charset=utf-8"));
+app.get("/crypto.js", sendStatic("crypto.js", "application/javascript; charset=utf-8"));
+
+// API routes
 app.get("/api/auth", async (_req, res) => {
   try {
     const auth = await prisma.vaultAuth.findUnique({ where: { id: 1 } });
     res.json(auth ? { salt: auth.salt, hash: auth.hash } : null);
   } catch (err) {
-    console.error("AUTH GET ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -33,7 +52,6 @@ app.put("/api/auth", async (req, res) => {
     });
     res.json({ salt: auth.salt, hash: auth.hash });
   } catch (err) {
-    console.error("AUTH PUT ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -43,7 +61,6 @@ app.get("/api/entries", async (_req, res) => {
     const rows = await prisma.entry.findMany({ orderBy: { updatedAt: "desc" } });
     res.json(rows);
   } catch (err) {
-    console.error("ENTRIES GET ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -80,7 +97,6 @@ app.post("/api/entries", async (req, res) => {
     });
     res.json(saved);
   } catch (err) {
-    console.error("ENTRIES POST ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -91,13 +107,11 @@ app.delete("/api/entries/:id", async (req, res) => {
     await prisma.entry.deleteMany({ where: { id: String(id) } });
     res.json({ ok: true });
   } catch (err) {
-    console.error("ENTRIES DELETE ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
 
 if (!process.env.VERCEL) {
-  app.use(express.static("public"));
   app.listen(PORT, () => console.log(`DEMBELEH running at http://localhost:${PORT}`));
 }
 
