@@ -1,3 +1,5 @@
 node_modules
 .env
 dembeleh-2027-backup.json
+.vercel
+.env*
