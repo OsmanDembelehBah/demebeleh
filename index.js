@@ -1,13 +1,7 @@
 import "dotenv/config";
-import path from "path";
-import { fileURLToPath } from "url";
 import express from "express";
 import cors from "cors";
 import { PrismaClient } from "@prisma/client";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const publicDir = path.join(__dirname, "public");
 
 const app = express();
 const prisma = globalThis.__prisma || new PrismaClient();
@@ -17,13 +11,13 @@ const PORT = process.env.PORT || 8080;
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
-app.use(express.static(publicDir));
 
 app.get("/api/auth", async (_req, res) => {
   try {
     const auth = await prisma.vaultAuth.findUnique({ where: { id: 1 } });
     res.json(auth ? { salt: auth.salt, hash: auth.hash } : null);
   } catch (err) {
+    console.error("AUTH GET ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -39,6 +33,7 @@ app.put("/api/auth", async (req, res) => {
     });
     res.json({ salt: auth.salt, hash: auth.hash });
   } catch (err) {
+    console.error("AUTH PUT ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -48,6 +43,7 @@ app.get("/api/entries", async (_req, res) => {
     const rows = await prisma.entry.findMany({ orderBy: { updatedAt: "desc" } });
     res.json(rows);
   } catch (err) {
+    console.error("ENTRIES GET ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -84,6 +80,7 @@ app.post("/api/entries", async (req, res) => {
     });
     res.json(saved);
   } catch (err) {
+    console.error("ENTRIES POST ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -94,15 +91,13 @@ app.delete("/api/entries/:id", async (req, res) => {
     await prisma.entry.deleteMany({ where: { id: String(id) } });
     res.json({ ok: true });
   } catch (err) {
+    console.error("ENTRIES DELETE ERROR:", err);
     res.status(500).json({ error: err.message });
   }
 });
 
-app.get("*", (_req, res) => {
-  res.sendFile(path.join(publicDir, "index.html"));
-});
-
 if (!process.env.VERCEL) {
+  app.use(express.static("public"));
   app.listen(PORT, () => console.log(`DEMBELEH running at http://localhost:${PORT}`));
 }
 
