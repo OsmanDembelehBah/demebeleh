@@ -262,3 +262,30 @@ el("import-file").addEventListener("change", e => {
 });
 
 initLockScreen();
+
+// Cross-device hydrate from Neon /api/state on startup
+window.hydrateFromNeon = async function hydrateFromNeon() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    if (!res.ok) return null;
+    const state = await res.json();
+    const hasCloudData =
+      (state.goals?.length || 0) +
+      (state.journal?.length || 0) +
+      (state.secrets?.length || 0) +
+      (state.inspirations?.length || 0) > 0;
+
+    if (hasCloudData) {
+      localStorage.setItem("dembeleh_cloud_state", JSON.stringify(state));
+      window.dispatchEvent(new CustomEvent("dembeleh:synced", { detail: state }));
+    }
+    return state;
+  } catch (err) {
+    console.warn("Hydrate fallback to local:", err);
+    return null;
+  }
+};
+
+window.addEventListener("DOMContentLoaded", () => {
+  window.hydrateFromNeon();
+});
