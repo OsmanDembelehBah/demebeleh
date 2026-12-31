@@ -9,7 +9,7 @@ const PORT = process.env.PORT || 8080;
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
-app.use(express.static("."));
+app.use(express.static("public"));
 
 const clients = new Set();
 function broadcast(event, payload) {
