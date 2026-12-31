@@ -1,0 +1,29 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model VaultAuth {
+  id        Int      @id @default(1)
+  salt      String
+  hash      String
+  updatedAt DateTime @updatedAt
+}
+
+model Entry {
+  id         String   @id
+  type       String
+  title      String
+  body       String   @default("")
+  cipher     String?
+  iv         String?
+  targetDate String   @default("")
+  progress   Int      @default(0)
+  pinned     Boolean  @default(false)
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt
+}

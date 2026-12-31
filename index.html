@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>DEMBELEH — 2027</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Lock Screen -->
+  <div id="lock-screen" class="lock-overlay">
+    <div class="lock-card">
+      <div class="brand-row">
+        <span class="brand-mark">D</span>
+        <div>
+          <h1 class="brand-name">DEMBELEH</h1>
+          <p class="brand-sub">2027 Personal Vault</p>
+        </div>
+      </div>
+
+      <p id="lock-message" class="lock-msg">Enter your passcode to unlock.</p>
+
+      <form id="lock-form" autocomplete="off">
+        <input
+          id="pin-input"
+          type="password"
+          inputmode="numeric"
+          placeholder="••••"
+          maxlength="12"
+          required
+        />
+        <button type="submit" id="lock-btn" class="btn-primary">Unlock</button>
+      </form>
+      <p id="lock-error" class="lock-error"></p>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="app" class="app-shell hidden">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="brand-mark">D</span>
+        <div>
+          <div class="brand-name">DEMBELEH</div>
+          <div class="brand-sub">Edition 2027</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="goals">Goals</button>
+        <button class="nav-item" data-tab="journal">Journal</button>
+        <button class="nav-item" data-tab="secrets">Secrets</button>
+        <button class="nav-item" data-tab="inspirations">Inspirations</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-row">
+          <span class="sync-dot"></span>
+          <span id="sync-status">Local Ready</span>
+        </div>
+        <div class="footer-actions">
+          <button id="export-btn" class="btn-ghost" type="button">Export</button>
+          <button id="import-btn" class="btn-ghost" type="button">Import</button>
+          <input id="import-file" type="file" accept="application/json" hidden />
+        </div>
+        <button id="lock-now-btn" class="btn-outline" type="button">Lock Vault</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="view-title">2027 Goals</h2>
+          <p id="view-subtitle" class="muted">Targets and milestones you are building toward.</p>
+        </div>
+        <button id="new-entry-btn" class="btn-primary">+ New Entry</button>
+      </header>
+
+      <div class="toolbar">
+        <input id="search-input" type="search" placeholder="Search entries..." />
+        <div id="inspiration-filters" class="pill-group hidden">
+          <button class="pill active" data-filter="all">All</button>
+          <button class="pill" data-filter="want">Want to Accomplish</button>
+          <button class="pill" data-filter="going">Going to Accomplish</button>
+        </div>
+      </div>
+
+      <section id="entries-grid" class="entries-grid"></section>
+      <div id="empty-state" class="empty-state hidden">
+        <p>Nothing here yet.</p>
+        <button class="btn-outline" id="empty-new-btn" type="button">Create your first entry</button>
+      </div>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="mobile-nav">
+      <button class="mobile-item active" data-tab="goals">Goals</button>
+      <button class="mobile-item" data-tab="journal">Journal</button>
+      <button class="mobile-item" data-tab="secrets">Secrets</button>
+      <button class="mobile-item" data-tab="inspirations">Inspire</button>
+    </nav>
+  </div>
+
+  <!-- Entry Modal -->
+  <div id="entry-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">New Entry</h3>
+        <button id="close-modal-btn" class="icon-btn" type="button">&times;</button>
+      </div>
+      <form id="entry-form">
+        <input type="hidden" id="entry-id" />
+
+        <label class="field">
+          <span>Category</span>
+          <select id="entry-type">
+            <option value="goals">2027 Goal</option>
+            <option value="journal">Journal</option>
+            <option value="secrets">Secret (Encrypted)</option>
+            <option value="want">Want to Accomplish</option>
+            <option value="going">Going to Accomplish</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Title</span>
+          <input id="entry-title" type="text" placeholder="Give this entry a clear title" required />
+        </label>
+
+        <label class="field">
+          <span>Notes</span>
+          <textarea id="entry-body" rows="5" placeholder="Write your thoughts, plan, or secret..." required></textarea>
+        </label>
+
+        <div id="goal-fields" class="row-2">
+          <label class="field">
+            <span>Target Date</span>
+            <input id="entry-date" type="date" />
+          </label>
+          <label class="field">
+            <span>Progress (<span id="progress-val">0%</span>)</span>
+            <input id="entry-progress" type="range" min="0" max="100" value="0" />
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="entry-pinned" type="checkbox" />
+          <span>Pin to top</span>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" id="cancel-modal-btn" class="btn-outline">Cancel</button>
+          <button type="submit" class="btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="crypto.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
