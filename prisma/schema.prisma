@@ -27,3 +27,44 @@ model Entry {
   version    Int      @default(1)
   updatedAt  DateTime @updatedAt
 }
+
+model Goal {
+  id         String   @id
+  title      String
+  notes      String   @default("")
+  targetDate String   @default("")
+  progress   Int      @default(0)
+  pinned     Boolean  @default(false)
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt
+}
+
+model JournalEntry {
+  id         String   @id
+  title      String
+  notes      String   @default("")
+  targetDate String   @default("")
+  pinned     Boolean  @default(false)
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt
+}
+
+model SecretVault {
+  id        String   @id
+  title     String
+  cipher    String
+  iv        String
+  pinned    Boolean  @default(false)
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt
+}
+
+model Inspiration {
+  id        String   @id
+  title     String
+  notes     String   @default("")
+  sourceUrl String   @default("")
+  pinned    Boolean  @default(false)
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt
+}
