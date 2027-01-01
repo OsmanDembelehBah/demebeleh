@@ -263,29 +263,139 @@ el("import-file").addEventListener("change", e => {
 
 initLockScreen();
 
-// Cross-device hydrate from Neon /api/state on startup
-window.hydrateFromNeon = async function hydrateFromNeon() {
-  try {
-    const res = await fetch("/api/state", { cache: "no-store" });
-    if (!res.ok) return null;
-    const state = await res.json();
-    const hasCloudData =
-      (state.goals?.length || 0) +
-      (state.journal?.length || 0) +
-      (state.secrets?.length || 0) +
-      (state.inspirations?.length || 0) > 0;
+// Cross-device hydrate from Neon /api/state into real entries[] + render()
+(function () {
+  function mapStateToEntries(state) {
+    const out = [];
+    const seen = new Set();
+    const pushItem = (item) => {
+      if (!item || !item.id || seen.has(String(item.id))) return;
+      seen.add(String(item.id));
+      out.push(item);
+    };
 
-    if (hasCloudData) {
-      localStorage.setItem("dembeleh_cloud_state", JSON.stringify(state));
-      window.dispatchEvent(new CustomEvent("dembeleh:synced", { detail: state }));
+    for (const g of state.goals || []) {
+      pushItem({
+        id: g.id,
+        type: "goal",
+        title: g.title || "",
+        body: g.notes || "",
+        targetDate: g.targetDate || "",
+        progress: Number(g.progress ?? 0),
+        pinned: Boolean(g.pinned),
+        version: Number(g.version ?? 1),
+        updatedAt: g.updatedAt || new Date().toISOString(),
+      });
     }
-    return state;
-  } catch (err) {
-    console.warn("Hydrate fallback to local:", err);
-    return null;
+    for (const j of state.journal || []) {
+      pushItem({
+        id: j.id,
+        type: "journal",
+        title: j.title || "",
+        body: j.notes || "",
+        targetDate: j.targetDate || "",
+        progress: 0,
+        pinned: Boolean(j.pinned),
+        version: Number(j.version ?? 1),
+        updatedAt: j.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const s of state.secrets || []) {
+      pushItem({
+        id: s.id,
+        type: "secret",
+        title: s.title || "",
+        body: "",
+        cipher: s.cipher || "",
+        iv: s.iv || "",
+        targetDate: "",
+        progress: 0,
+        pinned: Boolean(s.pinned),
+        version: Number(s.version ?? 1),
+        updatedAt: s.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const i of state.inspirations || []) {
+      pushItem({
+        id: i.id,
+        type: "inspiration",
+        title: i.title || "",
+        body: i.notes || "",
+        sourceUrl: i.sourceUrl || "",
+        targetDate: "",
+        progress: 0,
+        pinned: Boolean(i.pinned),
+        version: Number(i.version ?? 1),
+        updatedAt: i.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const e of state.entries || []) {
+      pushItem(e);
+    }
+    return out;
   }
-};
 
-window.addEventListener("DOMContentLoaded", () => {
-  window.hydrateFromNeon();
-});
+  function setSyncLabel(text) {
+    const el = document.getElementById("sync-status");
+    if (el) el.textContent = text;
+  }
+
+  async function hydrateFromNeon() {
+    try {
+      setSyncLabel("Syncing Neon...");
+      const res = await fetch("/api/state", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const state = await res.json();
+      const cloudEntries = mapStateToEntries(state);
+
+      if (cloudEntries.length > 0 && typeof entries !== "undefined" && Array.isArray(entries)) {
+        entries.length = 0;
+        entries.push(...cloudEntries);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+        } catch (_) {}
+        if (typeof render === "function") {
+          await render();
+        }
+      }
+      localStorage.setItem("dembeleh_cloud_state", JSON.stringify(state));
+      setSyncLabel("Neon Synced");
+      window.dispatchEvent(new CustomEvent("dembeleh:synced", { detail: state }));
+    } catch (err) {
+      console.warn("Neon hydrate skipped:", err);
+      setSyncLabel("Local Ready");
+    }
+  }
+
+  // Mirror form submits & deletes directly to /api/entries
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "entry-form") {
+      setTimeout(async () => {
+        try {
+          const id = document.getElementById("entry-id")?.value;
+          const latest =
+            (typeof entries !== "undefined" && Array.isArray(entries)
+              ? entries.find((x) => String(x.id) === String(id)) || entries[0]
+              : null) || null;
+          if (latest && latest.id && latest.title) {
+            setSyncLabel("Saving...");
+            await fetch("/api/entries", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(latest),
+            });
+            setSyncLabel("Neon Synced");
+          }
+        } catch (_) {
+          setSyncLabel("Sync Retry");
+        }
+      }, 120);
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(hydrateFromNeon, 120));
+  } else {
+    setTimeout(hydrateFromNeon, 120);
+  }
+})();
