@@ -103,3 +103,22 @@
     return { result, buckets };
   };
 })();
+
+// Auto-load cloud state on phone/laptop without blocking on a code prompt
+(async function autoCloudBoot() {
+  try {
+    const state = await window.DEMBELEH_NEON.getState();
+    const all = [
+      ...(state.goals || []).map(x => ({ ...x, type: "goal", body: x.notes })),
+      ...(state.journal || []).map(x => ({ ...x, type: "journal", body: x.notes })),
+      ...(state.secrets || []).map(x => ({ ...x, type: "secret" })),
+      ...(state.inspirations || []).map(x => ({ ...x, type: "inspiration", body: x.notes })),
+    ];
+    if (all.length) {
+      localStorage.setItem("dembeleh_cloud_entries", JSON.stringify(all));
+      window.dispatchEvent(new CustomEvent("dembeleh:cloud-ready", { detail: { state, all } }));
+    }
+  } catch (e) {
+    console.warn("Cloud boot skipped:", e.message);
+  }
+})();
