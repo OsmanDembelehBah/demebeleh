@@ -2,7 +2,7 @@ const STORAGE_KEY = "dembeleh_entries_v1";
 const AUTH_KEY = "dembeleh_auth_v1";
 
 // Ready to wire into your Neon + Prisma backend later
-const API_CONFIG = { enabled: false, baseUrl: "/api" };
+const API_CONFIG = { enabled: true, baseUrl: "/api" };
 
 let entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 let authConfig = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
@@ -397,5 +397,160 @@ initLockScreen();
     document.addEventListener("DOMContentLoaded", () => setTimeout(hydrateFromNeon, 120));
   } else {
     setTimeout(hydrateFromNeon, 120);
+  }
+})();
+
+// DEMBELEH_NEON_SYNC_V4: hydrate entries[] from /api/state, re-render on tab/unlock, mirror CRUD
+(function () {
+  let syncInFlight = null;
+
+  function mapCloudState(state) {
+    const out = [];
+    const seen = new Set();
+    const add = (item) => {
+      if (!item || !item.id) return;
+      const key = String(item.id);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(item);
+    };
+
+    for (const g of state.goals || []) {
+      add({
+        id: g.id,
+        type: "goal",
+        title: g.title || "",
+        body: g.notes || "",
+        targetDate: g.targetDate || "",
+        progress: Number(g.progress ?? 0),
+        pinned: Boolean(g.pinned),
+        version: Number(g.version ?? 1),
+        updatedAt: g.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const j of state.journal || []) {
+      add({
+        id: j.id,
+        type: "journal",
+        title: j.title || "",
+        body: j.notes || "",
+        targetDate: j.targetDate || "",
+        progress: 0,
+        pinned: Boolean(j.pinned),
+        version: Number(j.version ?? 1),
+        updatedAt: j.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const s of state.secrets || []) {
+      add({
+        id: s.id,
+        type: "secret",
+        title: s.title || "",
+        body: "",
+        cipher: s.cipher || "",
+        iv: s.iv || "",
+        targetDate: "",
+        progress: 0,
+        pinned: Boolean(s.pinned),
+        version: Number(s.version ?? 1),
+        updatedAt: s.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const i of state.inspirations || []) {
+      add({
+        id: i.id,
+        type: "inspiration",
+        title: i.title || "",
+        body: i.notes || "",
+        sourceUrl: i.sourceUrl || "",
+        targetDate: "",
+        progress: 0,
+        pinned: Boolean(i.pinned),
+        version: Number(i.version ?? 1),
+        updatedAt: i.updatedAt || new Date().toISOString(),
+      });
+    }
+    for (const e of state.entries || []) {
+      add(e);
+    }
+    return out;
+  }
+
+  async function syncNeonNow(forceRender = true) {
+    if (syncInFlight) return syncInFlight;
+    const statusEl = document.getElementById("sync-status");
+
+    syncInFlight = (async () => {
+      try {
+        if (statusEl) statusEl.textContent = "Syncing Neon...";
+        const res = await fetch("/api/state", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const state = await res.json();
+        const mapped = mapCloudState(state);
+
+        if (typeof STORAGE_KEY !== "undefined") {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(mapped)); } catch (_) {}
+        }
+        if (typeof entries !== "undefined" && Array.isArray(entries)) {
+          entries.splice(0, entries.length, ...mapped);
+        }
+        try { localStorage.setItem("dembeleh_cloud_state", JSON.stringify(state)); } catch (_) {}
+
+        if (forceRender && typeof render === "function") {
+          await render();
+        }
+        const grid = document.getElementById("entries-grid");
+        const empty = document.getElementById("empty-state");
+        if (grid && empty) {
+          empty.classList.toggle("hidden", grid.children.length > 0);
+        }
+        if (statusEl) statusEl.textContent = "Neon Synced (" + mapped.length + ")";
+        window.dispatchEvent(new CustomEvent("dembeleh:synced", { detail: state }));
+        return state;
+      } catch (err) {
+        console.warn("Neon sync error:", err);
+        if (statusEl) statusEl.textContent = "Local Ready";
+        return null;
+      } finally {
+        syncInFlight = null;
+      }
+    })();
+
+    return syncInFlight;
+  }
+
+  window.__DEMBELEH_SYNC = syncNeonNow;
+
+  // Re-sync after lock form submit or tab clicks
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "lock-form") {
+      setTimeout(() => syncNeonNow(true), 120);
+    }
+    if (e.target && e.target.id === "entry-form") {
+      setTimeout(async () => {
+        try {
+          const idVal = document.getElementById("entry-id")?.value;
+          const latest =
+            (typeof entries !== "undefined" && Array.isArray(entries)
+              ? entries.find((x) => String(x.id) === String(idVal)) || entries[0]
+              : null) || null;
+          if (latest && latest.id && latest.title) {
+            if (statusEl) statusEl.textContent = "Saving...";
+            await fetch("/api/entries", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(latest),
+            });
+            await syncNeonNow(true);
+          }
+        } catch (_) {}
+      }, 150);
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => syncNeonNow(true));
+  } else {
+    syncNeonNow(true);
   }
 })();
