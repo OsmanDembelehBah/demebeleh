@@ -1,124 +1,62 @@
 (function () {
+  const SEED_GOALS = [
+    { id: "goal-q1-10k-prop", title: "Hit $10,000 USD in Forex Prop Firm Payouts (Q1 2027)", notes: "Trade strictly prop firms from January through March 2027, focusing on EUR/USD and XAU/USD on MT5 and TradingView.", targetDate: "2027-03-31", progress: 0, pinned: true },
+    { id: "goal-equity-edge-pass", title: "Pass Equity Edge Prop Firm Evaluation", notes: "Pass all Equity Edge evaluation phases before the end of January 2027 with full rule compliance.", targetDate: "2027-02-28", progress: 0, pinned: true },
+    { id: "goal-equity-edge-payout", title: "Receive First Equity Edge Payout in January", notes: "Once funded with Equity Edge, trade conservatively and withdraw first payout before January 31, 2027.", targetDate: "2027-01-31", progress: 0, pinned: false },
+    { id: "goal-master-js", title: "Master JavaScript (Q1 2027)", notes: "Core fundamentals, async/await, DOM, APIs, ES6+, and backend workflows.", targetDate: "2027-03-31", progress: 0, pinned: false },
+    { id: "goal-njaix-ai", title: "Build and Train Njaix AI (Q1 2027)", notes: "Architecture, datasets, training, evaluation, and prototype deployment.", targetDate: "2027-03-31", progress: 0, pinned: false }
+  ];
+
   const api = {
     async getState() {
       const r = await fetch("/api/state", { cache: "no-store" });
-      if (!r.ok) throw new Error(`GET /api/state failed (${r.status})`);
+      if (!r.ok) throw new Error("GET /api/state failed " + r.status);
       return r.json();
     },
     async syncAll(payload) {
       const r = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload)
       });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error || `POST /api/sync failed (${r.status})`);
+      if (!r.ok) throw new Error(data.error || "POST /api/sync failed");
       return data;
-    },
-    async getAuth() {
-      const r = await fetch("/api/auth", { cache: "no-store" });
-      if (!r.ok) throw new Error(`GET /api/auth failed (${r.status})`);
-      return r.json();
-    },
-    async setAuthOnce(salt, hash) {
-      const r = await fetch("/api/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ salt, hash }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || `POST /api/auth failed (${r.status})`);
-      return data;
-    },
-    async saveEntry(entry) {
-      const r = await fetch("/api/entries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(entry),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || `POST /api/entries failed (${r.status})`);
-      return data;
-    },
-    async deleteEntry(id) {
-      const r = await fetch(`/api/entries/${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!r.ok) throw new Error(`DELETE /api/entries failed (${r.status})`);
-      return r.json();
-    },
+    }
   };
 
   window.DEMBELEH_NEON = api;
 
-  // Expose a one-command push from whatever is currently on the laptop screen/storage
-  window.pushAllToNeon = async function pushAllToNeon(extraEntries = []) {
-    const buckets = { goals: [], journal: [], secrets: [], inspirations: [] };
-    const seen = new Set();
+  async function bootSync() {
+    try {
+      const state = await api.getState();
+      const total =
+        (state.goals?.length || 0) +
+        (state.journal?.length || 0) +
+        (state.secrets?.length || 0) +
+        (state.inspirations?.length || 0);
 
-    const addItem = (item) => {
-      if (!item || !item.title) return;
-      const id = String(item.id || `${item.title}`.toLowerCase().replace(/\W+/g, "-"));
-      if (seen.has(id)) return;
-      seen.add(id);
+      if (total === 0) {
+        await api.syncAll({ goals: SEED_GOALS, journal: [], secrets: [], inspirations: [] });
+        const fresh = await api.getState();
+        localStorage.setItem("dembeleh_cloud_state", JSON.stringify(fresh));
+        window.dispatchEvent(new CustomEvent("dembeleh:cloud-ready", { detail: fresh }));
+        return;
+      }
 
-      const type = String(item.type || item.category || "").toLowerCase();
-      const record = {
-        id,
-        title: String(item.title),
-        notes: String(item.notes ?? item.body ?? ""),
-        targetDate: String(item.targetDate ?? ""),
-        progress: Number(item.progress ?? 0),
-        pinned: Boolean(item.pinned),
-        cipher: item.cipher || null,
-        iv: item.iv || null,
-        sourceUrl: item.sourceUrl || "",
-      };
-
-      if (type.includes("secret") || record.cipher) buckets.secrets.push(record);
-      else if (type.includes("journal")) buckets.journal.push(record);
-      else if (type.includes("insp")) buckets.inspirations.push(record);
-      else buckets.goals.push(record);
-    };
-
-    for (const k of Object.keys(localStorage)) {
-      if (k === "dembeleh_cloud_state") continue;
-      try {
-        const raw = JSON.parse(localStorage.getItem(k));
-        const list = Array.isArray(raw)
-          ? raw
-          : Array.isArray(raw?.entries)
-          ? raw.entries
-          : [
-              ...(raw?.goals || []),
-              ...(raw?.journal || []),
-              ...(raw?.secrets || []),
-              ...(raw?.inspirations || []),
-            ];
-        list.forEach(addItem);
-      } catch (_) {}
+      localStorage.setItem("dembeleh_cloud_state", JSON.stringify(state));
+      const all = [
+        ...(state.goals || []).map(x => ({ ...x, type: "goal", body: x.notes })),
+        ...(state.journal || []).map(x => ({ ...x, type: "journal", body: x.notes })),
+        ...(state.secrets || []).map(x => ({ ...x, type: "secret" })),
+        ...(state.inspirations || []).map(x => ({ ...x, type: "inspiration", body: x.notes }))
+      ];
+      localStorage.setItem("dembeleh_entries", JSON.stringify(all));
+      window.dispatchEvent(new CustomEvent("dembeleh:cloud-ready", { detail: state }));
+    } catch (e) {
+      console.warn("Neon bootSync error:", e);
     }
-
-    for (const item of extraEntries) addItem(item);
-
-    const result = await api.syncAll(buckets);
-    return { result, buckets };
-  };
-})();
-
-// Auto-load cloud state on phone/laptop without blocking on a code prompt
-(async function autoCloudBoot() {
-  try {
-    const state = await window.DEMBELEH_NEON.getState();
-    const all = [
-      ...(state.goals || []).map(x => ({ ...x, type: "goal", body: x.notes })),
-      ...(state.journal || []).map(x => ({ ...x, type: "journal", body: x.notes })),
-      ...(state.secrets || []).map(x => ({ ...x, type: "secret" })),
-      ...(state.inspirations || []).map(x => ({ ...x, type: "inspiration", body: x.notes })),
-    ];
-    if (all.length) {
-      localStorage.setItem("dembeleh_cloud_entries", JSON.stringify(all));
-      window.dispatchEvent(new CustomEvent("dembeleh:cloud-ready", { detail: { state, all } }));
-    }
-  } catch (e) {
-    console.warn("Cloud boot skipped:", e.message);
   }
+
+  window.addEventListener("DOMContentLoaded", bootSync);
 })();
