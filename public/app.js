@@ -289,3 +289,110 @@ window.hydrateFromNeon = async function hydrateFromNeon() {
 window.addEventListener("DOMContentLoaded", () => {
   window.hydrateFromNeon();
 });
+
+
+// DEMBELEH_UI_BRIDGE: hydrate UI from /api/state on phone & laptop
+(function () {
+  async function loadCloudIntoUI() {
+    try {
+      const res = await fetch("/api/state", { cache: "no-store" });
+      if (!res.ok) return;
+      const state = await res.json();
+
+      const mapped = [
+        ...(state.goals || []).map((g) => ({
+          id: g.id,
+          type: "goal",
+          title: g.title,
+          body: g.notes || "",
+          notes: g.notes || "",
+          targetDate: g.targetDate || "",
+          progress: g.progress ?? 0,
+          pinned: Boolean(g.pinned),
+          updatedAt: g.updatedAt,
+        })),
+        ...(state.journal || []).map((j) => ({
+          id: j.id,
+          type: "journal",
+          title: j.title,
+          body: j.notes || "",
+          notes: j.notes || "",
+          targetDate: j.targetDate || "",
+          pinned: Boolean(j.pinned),
+          updatedAt: j.updatedAt,
+        })),
+        ...(state.secrets || []).map((s) => ({
+          id: s.id,
+          type: "secret",
+          title: s.title,
+          cipher: s.cipher,
+          iv: s.iv,
+          pinned: Boolean(s.pinned),
+          updatedAt: s.updatedAt,
+        })),
+        ...(state.inspirations || []).map((i) => ({
+          id: i.id,
+          type: "inspiration",
+          title: i.title,
+          body: i.notes || "",
+          notes: i.notes || "",
+          sourceUrl: i.sourceUrl || "",
+          pinned: Boolean(i.pinned),
+          updatedAt: i.updatedAt,
+        })),
+        ...(state.entries || []),
+      ];
+
+      if (!mapped.length) return;
+
+      // Update common state globals if present
+      if (Array.isArray(window.entries)) {
+        window.entries.length = 0;
+        window.entries.push(...mapped);
+      }
+      if (typeof window.state === "object" && window.state !== null) {
+        window.state.entries = mapped;
+        window.state.goals = state.goals || [];
+        window.state.journal = state.journal || [];
+        window.state.secrets = state.secrets || [];
+        window.state.inspirations = state.inspirations || [];
+      }
+
+      // Trigger whichever render hook the app exposes
+      for (const fnName of ["render", "renderEntries", "renderAll", "refreshUI", "init"]) {
+        if (typeof window[fnName] === "function") {
+          try { window[fnName](); } catch (_) {}
+        }
+      }
+
+      // If still showing empty state, build a clean fallback list inside the main container
+      const emptyBox = Array.from(document.querySelectorAll("div, section, main")).find((el) =>
+        el.textContent && el.textContent.includes("Nothing here yet.") && el.children.length <= 4
+      );
+      if (emptyBox && !document.getElementById("dembeleh-neon-cards")) {
+        const goals = state.goals || [];
+        if (goals.length) {
+          const wrap = document.createElement("div");
+          wrap.id = "dembeleh-neon-cards";
+          wrap.style.cssText = "display:grid;gap:12px;margin-top:12px;";
+          wrap.innerHTML = goals
+            .map(
+              (g) => `
+              <div style="border:1px solid #27272a;border-radius:12px;padding:14px;background:#111114;color:#f4f4f5;">
+                <div style="font-weight:600;font-size:15px;">${g.title}</div>
+                ${g.notes ? `<div style="color:#a1a1aa;font-size:13px;margin-top:6px;line-height:1.4;">${g.notes}</div>` : ""}
+                ${g.targetDate ? `<div style="color:#71717a;font-size:12px;margin-top:8px;">Target: ${g.targetDate}</div>` : ""}
+              </div>`
+            )
+            .join("");
+          emptyBox.replaceWith(wrap);
+        }
+      }
+    } catch (e) {
+      console.warn("UI bridge error:", e);
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", () => setTimeout(loadCloudIntoUI, 150));
+  window.addEventListener("dembeleh:cloud-ready", loadCloudIntoUI);
+})();
