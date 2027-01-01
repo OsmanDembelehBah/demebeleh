@@ -291,107 +291,155 @@ window.addEventListener("DOMContentLoaded", () => {
 });
 
 
-// DEMBELEH_UI_BRIDGE: hydrate UI from /api/state on phone & laptop
+
+
+// DEMBELEH_UI_BRIDGE_V2: non-destructive Neon render + tab filtering + direct POST /api/entries
 (function () {
-  async function loadCloudIntoUI() {
-    try {
-      const res = await fetch("/api/state", { cache: "no-store" });
-      if (!res.ok) return;
-      const state = await res.json();
+  let activeTab = "goals";
+  let cachedState = { goals: [], journal: [], secrets: [], inspirations: [], entries: [] };
 
-      const mapped = [
-        ...(state.goals || []).map((g) => ({
-          id: g.id,
-          type: "goal",
-          title: g.title,
-          body: g.notes || "",
-          notes: g.notes || "",
-          targetDate: g.targetDate || "",
-          progress: g.progress ?? 0,
-          pinned: Boolean(g.pinned),
-          updatedAt: g.updatedAt,
-        })),
-        ...(state.journal || []).map((j) => ({
-          id: j.id,
-          type: "journal",
-          title: j.title,
-          body: j.notes || "",
-          notes: j.notes || "",
-          targetDate: j.targetDate || "",
-          pinned: Boolean(j.pinned),
-          updatedAt: j.updatedAt,
-        })),
-        ...(state.secrets || []).map((s) => ({
-          id: s.id,
-          type: "secret",
-          title: s.title,
-          cipher: s.cipher,
-          iv: s.iv,
-          pinned: Boolean(s.pinned),
-          updatedAt: s.updatedAt,
-        })),
-        ...(state.inspirations || []).map((i) => ({
-          id: i.id,
-          type: "inspiration",
-          title: i.title,
-          body: i.notes || "",
-          notes: i.notes || "",
-          sourceUrl: i.sourceUrl || "",
-          pinned: Boolean(i.pinned),
-          updatedAt: i.updatedAt,
-        })),
-        ...(state.entries || []),
-      ];
-
-      if (!mapped.length) return;
-
-      // Update common state globals if present
-      if (Array.isArray(window.entries)) {
-        window.entries.length = 0;
-        window.entries.push(...mapped);
-      }
-      if (typeof window.state === "object" && window.state !== null) {
-        window.state.entries = mapped;
-        window.state.goals = state.goals || [];
-        window.state.journal = state.journal || [];
-        window.state.secrets = state.secrets || [];
-        window.state.inspirations = state.inspirations || [];
-      }
-
-      // Trigger whichever render hook the app exposes
-      for (const fnName of ["render", "renderEntries", "renderAll", "refreshUI", "init"]) {
-        if (typeof window[fnName] === "function") {
-          try { window[fnName](); } catch (_) {}
-        }
-      }
-
-      // If still showing empty state, build a clean fallback list inside the main container
-      const emptyBox = Array.from(document.querySelectorAll("div, section, main")).find((el) =>
-        el.textContent && el.textContent.includes("Nothing here yet.") && el.children.length <= 4
-      );
-      if (emptyBox && !document.getElementById("dembeleh-neon-cards")) {
-        const goals = state.goals || [];
-        if (goals.length) {
-          const wrap = document.createElement("div");
-          wrap.id = "dembeleh-neon-cards";
-          wrap.style.cssText = "display:grid;gap:12px;margin-top:12px;";
-          wrap.innerHTML = goals
-            .map(
-              (g) => `
-              <div style="border:1px solid #27272a;border-radius:12px;padding:14px;background:#111114;color:#f4f4f5;">
-                <div style="font-weight:600;font-size:15px;">${g.title}</div>
-                ${g.notes ? `<div style="color:#a1a1aa;font-size:13px;margin-top:6px;line-height:1.4;">${g.notes}</div>` : ""}
-                ${g.targetDate ? `<div style="color:#71717a;font-size:12px;margin-top:8px;">Target: ${g.targetDate}</div>` : ""}
-              </div>`
-            )
-            .join("");
-          emptyBox.replaceWith(wrap);
-        }
-      }
-    } catch (e) {
-      console.warn("UI bridge error:", e);
-    }
+  function tabKeyFromText(txt) {
+    const t = String(txt || "").trim().toLowerCase();
+    if (t.startsWith("journal")) return "journal";
+    if (t.startsWith("secret")) return "secrets";
+    if (t.startsWith("insp")) return "inspirations";
+    return "goals";
   }
+
+  function currentItems() {
+    if (activeTab === "journal") return cachedState.journal || [];
+    if (activeTab === "secrets") return cachedState.secrets || [];
+    if (activeTab === "inspirations") return cachedState.inspirations || [];
+    return cachedState.goals || [];
+  }
+
+  function renderCards() {
+    const existing = document.getElementById("dembeleh-neon-shell");
+    const items = currentItems();
+    const q = (document.querySelector('input[placeholder*="Search"]')?.value || "").trim().toLowerCase();
+    const filtered = q
+      ? items.filter((x) => (x.title || "").toLowerCase().includes(q) || (x.notes || x.body || "").toLowerCase().includes(q))
+      : items;
+
+    const host =
+      existing ||
+      (() => {
+        const anchor =
+          Array.from(document.querySelectorAll("div, section, main")).find(
+            (el) => el.textContent && el.textContent.includes("Nothing here yet.") && el.children.length <= 4
+          ) || document.querySelector("main") || document.body;
+
+        const shell = document.createElement("div");
+        shell.id = "dembeleh-neon-shell";
+        shell.style.cssText = "display:grid;gap:12px;margin-top:12px;";
+        if (anchor && anchor !== document.body && anchor.textContent?.includes("Nothing here yet.")) {
+          anchor.replaceWith(shell);
+        } else {
+          document.body.appendChild(shell);
+        }
+        return shell;
+      })();
+
+    if (!filtered.length) {
+      host.innerHTML =
+        '<div style="border:1px dashed #27272a;border-radius:12px;padding:28px;text-align:center;color:#a1a1aa;">Nothing here yet in ' +
+        activeTab +
+        ".</div>";
+      return;
+    }
+
+    host.innerHTML = filtered
+      .map((item) => {
+        const bodyText =
+          activeTab === "secrets"
+            ? item.cipher
+              ? "Encrypted vault record (AES/GCM)"
+              : item.notes || ""
+            : item.notes || item.body || "";
+        const meta = item.sourceUrl
+          ? "Source: " + item.sourceUrl
+          : item.targetDate
+          ? "Target: " + item.targetDate
+          : "";
+        return (
+          '<div style="border:1px solid #27272a;border-radius:12px;padding:14px 16px;background:#111114;color:#f4f4f5;">' +
+          '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">' +
+          '<div style="font-weight:600;font-size:15px;">' +
+          escapeHtml(item.title || "Untitled") +
+          "</div>" +
+          '<button data-del-id="' +
+          escapeHtml(item.id) +
+          '" style="background:transparent;border:1px solid #3f3f46;color:#a1a1aa;border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;">Delete</button>' +
+          "</div>" +
+          (bodyText
+            ? '<div style="color:#a1a1aa;font-size:13px;margin-top:6px;line-height:1.45;">' + escapeHtml(bodyText) + "</div>"
+            : "") +
+          (meta ? '<div style="color:#71717a;font-size:12px;margin-top:8px;">' + escapeHtml(meta) + "</div>" : "") +
+          "</div>"
+        );
+      })
+      .join("");
+
+    host.querySelectorAll("[data-del-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-del-id");
+        await fetch("/api/entries?id=" + encodeURIComponent(id), { method: "DELETE" });
+        await loadCloudIntoUI();
+      });
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  async function loadCloudIntoUI() {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    if (!res.ok) return;
+    cachedState = await res.json();
+    renderCards();
+  }
+
+  // Hook bottom/nav tabs
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("button, a, [role=tab]");
+    if (!el) return;
+    const txt = (el.textContent || "").trim().toLowerCase();
+    if (["goals", "journal", "secrets", "inspire", "inspirations"].includes(txt)) {
+      activeTab = tabKeyFromText(txt);
+      renderCards();
+    }
+    if (txt.includes("+ new entry") || txt === "create your first entry") {
+      e.preventDefault();
+      e.stopPropagation();
+      openQuickCreate();
+    }
+  }, true);
+
+  function openQuickCreate() {
+    const title = prompt("Title for " + activeTab + ":");
+    if (!title) return;
+    const body = prompt("Notes / details (optional):") || "";
+    const typeMap = { goals: "goal", journal: "journal", secrets: "secret", inspirations: "inspiration" };
+    fetch("/api/entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: activeTab.slice(0, 4) + "-" + Date.now(),
+        type: typeMap[activeTab] || "goal",
+        title,
+        body,
+        notes: body,
+        targetDate: "",
+        progress: 0,
+        pinned: false,
+      }),
+    }).then(() => loadCloudIntoUI());
+  }
+
+  document.addEventListener("input", (e) => {
+    if (e.target?.matches('input[placeholder*="Search"]')) renderCards();
+  });
 
   window.addEventListener("DOMContentLoaded", () => setTimeout(loadCloudIntoUI, 150));
   window.addEventListener("dembeleh:cloud-ready", loadCloudIntoUI);
