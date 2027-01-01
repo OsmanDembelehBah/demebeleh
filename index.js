@@ -30,6 +30,7 @@ app.get("/index.html", sendStatic("index.html", "text/html; charset=utf-8"));
 app.get("/styles.css", sendStatic("styles.css", "text/css; charset=utf-8"));
 app.get("/app.js", sendStatic("app.js", "application/javascript; charset=utf-8"));
 app.get("/crypto.js", sendStatic("crypto.js", "application/javascript; charset=utf-8"));
+app.get("/neon-client.js", sendStatic("neon-client.js", "application/javascript; charset=utf-8"));
 
 // API routes
 app.get("/api/auth", async (_req, res) => {
@@ -65,6 +66,31 @@ app.put("/api/auth", async (req, res) => {
     });
     res.json({ salt: auth.salt, hash: auth.hash });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
+app.get("/api/state", async (_req, res) => {
+  try {
+    const [entries, goals, journal, secrets, inspirations, auth] = await Promise.all([
+      prisma.entry.findMany({ orderBy: { updatedAt: "desc" } }).catch(() => []),
+      prisma.goal.findMany({ orderBy: { updatedAt: "desc" } }).catch(() => []),
+      prisma.journalEntry.findMany({ orderBy: { updatedAt: "desc" } }).catch(() => []),
+      prisma.secretVault.findMany({ orderBy: { updatedAt: "desc" } }).catch(() => []),
+      prisma.inspiration.findMany({ orderBy: { updatedAt: "desc" } }).catch(() => []),
+      prisma.vaultAuth.findUnique({ where: { id: 1 } }).catch(() => null),
+    ]);
+    res.json({
+      entries,
+      goals,
+      journal,
+      secrets,
+      inspirations,
+      auth: auth ? { salt: auth.salt, hash: auth.hash } : null,
+    });
+  } catch (err) {
+    console.error("GET /api/state error:", err);
     res.status(500).json({ error: err.message });
   }
 });
